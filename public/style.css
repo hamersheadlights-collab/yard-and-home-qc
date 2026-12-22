@@ -12,7 +12,7 @@ header{background:var(--sky);padding:14px max(5vw,16px)}header .in{display:flex;
 .logo{font:700 27px "Barlow Condensed","Arial Narrow",sans-serif;color:var(--ink);text-decoration:none;margin-right:auto}
 nav{display:flex;flex-wrap:wrap;gap:0 20px}nav a{color:var(--ink);font-weight:600;text-decoration:none;min-height:44px;display:flex;align-items:center}nav a:hover{text-decoration:underline}
 .hero{background:var(--sky);padding:clamp(20px,3vw,40px) max(5vw,16px) 0;text-align:center}.hero p{margin:0 auto 1.2em;font-size:19px}
-.scene{display:block;width:100%;height:clamp(230px,38vw,500px);background:var(--sky)}
+.scene{display:block;width:100%;height:max(230px,37vw);background:var(--sky)}
 .scene a text{font:700 27px "Barlow Condensed","Arial Narrow",sans-serif;fill:#14232c;text-anchor:middle}.scene a rect{fill:#fff}.scene a:hover rect{fill:#ffe3d8}
 @media(max-width:640px){.scene a{display:none}}
 .jobs{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}.jobs li{border-bottom:1px solid var(--line)}
