@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Manage Leads | Yard and Home QC</title><meta name="description" content="Private page"><meta name="robots" content="noindex">
+<link rel="canonical" href="https://yardandhomeqc.com/admin/"><link rel="icon" href="/icon.svg" type="image/svg+xml">
+<meta property="og:title" content="Manage Leads | Yard and Home QC"><meta property="og:description" content="Private page"><meta property="og:url" content="https://yardandhomeqc.com/admin/"><meta property="og:type" content="website"><meta property="og:site_name" content="Yard and Home QC">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/style.css"></head><body>
+<header><div class="in"><a class="logo" href="/">Yard and Home QC</a><nav aria-label="Main"><a href="/tree-removal/">Trees</a><a href="/concrete/">Concrete</a><a href="/landscaping/">Landscaping</a><a href="/gutters/">Gutters</a><a href="/quote/">Get a quote</a></nav></div></header>
+<main><style>.adm h1{font-size:44px}.adm h2{margin-top:1.4em}.co{border:1.5px solid var(--line);border-radius:10px;padding:20px;margin-bottom:16px}.co p{margin:0 0 6px;overflow-wrap:anywhere}.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.sm{min-height:44px;padding:6px 16px;font:600 16px Barlow,Arial,sans-serif;border:1.5px solid var(--line);border-radius:6px;background:var(--field);color:var(--ink);cursor:pointer}.ch{display:flex;flex-wrap:wrap;gap:8px 20px}.ch label{display:flex;gap:8px;align-items:center;font-weight:400;min-height:44px}.ch input{width:22px;height:22px}.msg{font-weight:600;color:var(--link)}fieldset{border:0;padding:0;margin:0 0 18px}legend{font-weight:600}</style>
+<div class="band full"><div class="in adm"><h1>Manage leads</h1><p class="msg" id="msg" role="status"></p>
+<form id="login" class="one"><div class="f"><label for="key">Admin password</label><input id="key" type="password" autocomplete="current-password" required></div><button class="btn">Open</button></form>
+<div id="app" hidden><h2>Companies</h2><div id="cos"></div>
+<h2 id="ft">Add a company</h2><form id="co"><input type="hidden" id="id"><div class="two"><div class="f"><label for="name">Company name</label><input id="name" required></div><div class="f"><label for="phone">Phone</label><input id="phone" type="tel" required></div></div>
+<div class="f"><label for="email">Email that gets the leads</label><input id="email" type="email" required></div>
+<fieldset><legend>Type of work</legend><div class="ch" id="trades"></div></fieldset>
+<div class="f"><label for="zips">ZIP codes they serve (leave blank for all)</label><input id="zips" placeholder="52722, 52807"></div>
+<div class="f"><label for="monthly">Plan</label><select id="monthly"><option value="3">Starter, 3 leads a month</option><option value="6">Growth, 6 leads a month</option><option value="10">Pro, 10 leads a month</option></select></div>
+<div class="acts"><button class="btn">Save company</button><button type="button" class="sm" id="clear">Clear form</button></div></form>
+<h2>Latest leads</h2><div id="leads"></div></div></div></div>
+<script>{
+const $=i=>document.getElementById(i),T=['Tree removal','Concrete','Landscaping','Gutters'];let key='';
+const el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const ST={trial:'Free leads',waiting:'Free leads used. Waiting for you to start their plan',active:'On a plan',paused:'Paused'},LS={held:'Waiting for a company',sent:'Sent',expired:'No company found',duplicate:'Repeat, not sent'};
+$('trades').append(...T.map((t,i)=>{const l=el('label'),b=el('input');b.type='checkbox';b.value=t;b.id='t'+i;l.append(b,t);return l}));
+const call=async body=>{const r=await fetch('/api/admin',{method:body?'POST':'GET',headers:{Authorization:'Bearer '+key,...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body)});const d=await r.json().catch(()=>({error:'Something went wrong. Try again.'}));if(!r.ok)throw Error(d.error||'Something went wrong. Try again.');draw(d)};
+const run=async(body,ok)=>{$('msg').textContent='Working…';try{await call(body);$('msg').textContent=ok||'';return true}catch(e){$('msg').textContent=e.message;return false}};
+const clear=()=>{$('co').reset();$('id').value='';$('ft').textContent='Add a company'};
+function draw(d){$('login').hidden=true;$('app').hidden=false;
+$('cos').replaceChildren(...(d.emailReady?[]:[el('p','Emails are off until RESEND_API_KEY is set in Netlify. Leads will wait here.','msg')]),...(d.companies.length?d.companies.map(c=>{const b=el('div',null,'co'),a=el('div',null,'acts');b.append(el('h3',c.name),el('p',ST[c.status]+'. '+c.left+' leads left now, '+c.total+' sent in total.'),el('p',c.trades.join(', ')+' in '+(c.zips.length?c.zips.join(', '):'all ZIP codes')),el('p',c.email+', '+c.phone),a);
+const add=(t,f)=>{const x=el('button',t,'sm');x.type='button';x.onclick=f;a.append(x)};
+if(c.status!=='active')add('Start plan',()=>run({action:'start',id:c.id},c.name+' is on a plan.'));
+if(c.status==='trial'||c.status==='active')add('Pause',()=>run({action:'pause',id:c.id},c.name+' is paused.'));if(c.status==='paused')add('Resume',()=>run({action:'resume',id:c.id},c.name+' is getting leads again.'));
+add('Edit',()=>{for(const k of['id','name','phone','email','monthly'])$(k).value=c[k];$('zips').value=c.zips.join(', ');T.forEach((t,i)=>$('t'+i).checked=c.trades.includes(t));$('ft').textContent='Edit '+c.name;$('name').focus()});
+let sure=0;const x=el('button','Remove','sm');x.type='button';x.onclick=()=>{if(sure++)run({action:'remove',id:c.id},c.name+' was removed.');else x.textContent='Press again to remove'};a.append(x);return b}):[el('p','No companies yet. Add the first one below.')]));
+$('leads').replaceChildren(...(d.leads.length?d.leads.map(l=>{const b=el('div',null,'co');b.append(el('h3',l.job+' in '+l.zip),el('p',LS[l.status]+(l.companyName?' to '+l.companyName:'')+'. '+new Date(l.at).toLocaleString()),el('p',l.name+', '+l.phone+(l.email?', '+l.email:'')),el('p',l.details));return b}):[el('p','No leads yet.')]))}
+$('login').addEventListener('submit',e=>{e.preventDefault();key=$('key').value;run().then(ok=>{if(ok)$('key').value=''})});
+$('co').addEventListener('submit',e=>{e.preventDefault();run({action:'save',company:{id:$('id').value,name:$('name').value,phone:$('phone').value,email:$('email').value,zips:$('zips').value,monthly:+$('monthly').value,trades:T.filter((t,i)=>$('t'+i).checked)}},'Saved.').then(ok=>ok&&clear())});
+$('clear').onclick=clear}</script>
+</main>
+<footer class="band"><div class="in"><h2>Yard and Home QC</h2><p>Yard and Home QC is a referral service, not a contractor. Companies pay us for the requests we send. The companies are independent and responsible for their own work.</p>
+<p class="fl"><a href="/quote/">Get a quote</a><a href="/for-companies/">For companies</a><a href="/contact/">Contact</a><a href="/privacy/">Privacy</a></p></div></footer></body></html>

@@ -1,0 +1,225 @@
+// Lead matching rules. Storage and email are passed in, so this file can be tested on its own.
+export const TRADES = ["Tree removal", "Concrete", "Landscaping", "Gutters"];
+export const FREE_LEADS = 3;
+export const HOLD_DAYS = 3;
+
+export type Store = {
+  get(key: string): Promise<any>;
+  set(key: string, value: any): Promise<void>;
+  create(key: string, value: any): Promise<boolean>; // false if the key already exists
+  del(key: string): Promise<void>;
+  keys(prefix: string): Promise<string[]>;
+};
+export type Mail = { to: string; subject: string; text: string; replyTo?: string; id: string };
+export type Send = (m: Mail) => Promise<void>;
+export type Company = {
+  id: string; name: string; email: string; phone: string; trades: string[]; zips: string[];
+  monthly: number; status: "trial" | "waiting" | "active" | "paused" | "removed";
+  planStart?: string; created: string; resumeTo?: "trial" | "active"; pausedMonth?: number; skipped?: number;
+};
+export type Lead = {
+  id: string; at: string; job: string; timing: string; details: string; name: string; phone: string;
+  email: string; zip: string; consent: string; status: "held" | "sent" | "expired" | "duplicate";
+  companyId?: string; companyName?: string; sentAt?: string;
+};
+export type Env = { store: Store; send: Send; owner?: string; now: Date };
+
+const digits = (s: string) => (s || "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+const line = (s: unknown, n: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+
+export function cleanLead(d: Record<string, any>, now: Date): Lead | null {
+  if (!TRADES.includes(d.job) || !d.consent) return null;
+  const phone = digits(d.phone), zip = line(d.zip, 5), email = line(d.email, 200);
+  if (!/^[2-9]\d{9}$/.test(phone) || /^(\d)\1+$/.test(phone) || !/^\d{5}$/.test(zip)) return null;
+  return {
+    id: now.toISOString().replace(/[:.]/g, "-") + "_" + crypto.randomUUID().slice(0, 8), at: now.toISOString(),
+    job: d.job, timing: line(d.timing, 60), details: String(d.details ?? "").trim().slice(0, 3000), name: line(d.name, 100),
+    phone, zip, email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : "", consent: line(d.consent, 300), status: "held",
+  };
+}
+
+// Plan months run from the start date to the same day next month (or that month's last day).
+export function planMonths(start: Date, now: Date): number {
+  let m = (now.getUTCFullYear() - start.getUTCFullYear()) * 12 + now.getUTCMonth() - start.getUTCMonth();
+  const lastDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+  if (now.getUTCDate() < Math.min(start.getUTCDate(), lastDay)) m--;
+  return Math.max(0, m) + 1;
+}
+
+export async function usage(store: Store, c: Company, now: Date) {
+  const sent = (await store.keys(`sent/${c.id}/`)).map((k) => k.split("/")[2]).sort();
+  if (c.status === "active" && c.planStart) {
+    const from = c.planStart.replace(/[:.]/g, "-");
+    const used = sent.filter((k) => k >= from).length;
+    // Counting from day one means unsent leads carry over on their own.
+    return { total: sent.length, left: Math.max(0, c.monthly * (planMonths(new Date(c.planStart), now) - (c.skipped ?? 0)) - used), last: sent.at(-1) ?? "" };
+  }
+  return { total: sent.length, left: c.status === "trial" ? Math.max(0, FREE_LEADS - sent.length) : 0, last: sent.at(-1) ?? "" };
+}
+
+export async function companies(store: Store): Promise<Company[]> {
+  const all = await Promise.all((await store.keys("company/")).map((k) => store.get(k)));
+  return all.filter((c) => c && c.status !== "removed");
+}
+
+const phoneText = (p: string) => (p.length === 10 ? `${p.slice(0, 3)}-${p.slice(3, 6)}-${p.slice(6)}` : p);
+
+function companyMail(l: Lead, c: Company, left: number, env: Env): Mail {
+  return {
+    to: c.email, replyTo: env.owner, id: `lead-${l.id}-${c.id}`, subject: `New ${l.job.toLowerCase()} lead in ${l.zip}`,
+    text: `You have a new lead from Yard and Home QC. It went only to you.
+
+Name: ${l.name}
+Phone: ${phoneText(l.phone)}
+${l.email ? `Email: ${l.email}\n` : ""}ZIP code: ${l.zip}
+Work: ${l.job}
+Timing: ${l.timing}
+
+What they need:
+${l.details}
+
+They agreed to a call or text about this job, so contact them soon. Please use their information only for this request.
+
+${c.status === "trial" ? `This is one of your ${FREE_LEADS} free leads. ${left} left.` : `Leads left on your plan right now: ${left}.`}
+
+Wrong number, or not work you do? Reply to this email within 7 days.
+
+Yard and Home QC
+https://yardandhomeqc.com`,
+  };
+}
+
+const customerSent = (l: Lead, c: Company): Mail => ({
+  to: l.email, id: `cust-sent-${l.id}`, subject: "We found a company for your request",
+  text: `Hi ${l.name},
+
+We shared your ${l.job.toLowerCase()} request with ${c.name}${c.phone ? ` (${phoneText(c.phone)})` : ""}. They should call or text you soon.
+
+Before you hire anyone, get the price in writing, and ask for proof of insurance and any license your city requires. ${c.name} is an independent company, and you're not obligated to hire them.
+
+Yard and Home QC
+https://yardandhomeqc.com`,
+});
+const customerHeld = (l: Lead): Mail => ({
+  to: l.email, id: `cust-held-${l.id}`, subject: "We got your request",
+  text: `Hi ${l.name},
+
+Thanks for your ${l.job.toLowerCase()} request. We don't have a company available for it yet, but we'll keep looking for ${HOLD_DAYS} days. We'll email you either way.
+
+Yard and Home QC
+https://yardandhomeqc.com`,
+});
+const customerNone = (l: Lead): Mail => ({
+  to: l.email, id: `cust-none-${l.id}`, subject: "We couldn't find a company for your request",
+  text: `Hi ${l.name},
+
+We're sorry, but we couldn't match your ${l.job.toLowerCase()} request with a local company this time. We haven't shared your information with anyone.
+
+You're welcome to try us again later.
+
+Yard and Home QC
+https://yardandhomeqc.com`,
+});
+
+async function quietly(p: Promise<unknown>, what: string) {
+  try { await p; } catch (e) { console.error(`${what} failed:`, (e as Error).message); }
+}
+
+export async function assign(env: Env, lead: Lead): Promise<boolean> {
+  const { store, now } = env, options: { c: Company; left: number; total: number; last: string }[] = [];
+  for (const c of await companies(store)) {
+    if (!["trial", "active"].includes(c.status) || !c.trades.includes(lead.job)) continue;
+    if (c.zips.length && !c.zips.includes(lead.zip)) continue;
+    const u = await usage(store, c, now);
+    if (u.left > 0) options.push({ c, ...u });
+  }
+  options.sort((a, b) => (a.last < b.last ? -1 : a.last > b.last ? 1 : 0)); // whoever has waited longest goes first
+  for (const { c, left, total } of options) {
+    try { await env.send(companyMail(lead, c, left - 1, env)); }
+    catch (e) { console.error(`Lead ${lead.id} could not be emailed to company ${c.id}:`, (e as Error).message); break; } // stays held, retried daily; never offered to a second company
+    const at = now.toISOString();
+    await store.set(`sent/${c.id}/${at.replace(/[:.]/g, "-")}_${lead.id.slice(-8)}`, { lead: lead.id });
+    await store.set(`lead/${lead.id}`, { ...lead, status: "sent", companyId: c.id, companyName: c.name, sentAt: at });
+    await store.del(`held/${lead.id}`);
+    if (lead.email) await quietly(env.send(customerSent(lead, c)), "Customer email");
+    if (c.status === "trial" && total + 1 >= FREE_LEADS) {
+      await store.set(`company/${c.id}`, { ...c, status: "waiting" });
+      if (env.owner) await quietly(env.send({ to: env.owner, id: `trial-${c.id}`, subject: `${c.name} has used its free leads`,
+        text: `${c.name} has received all ${FREE_LEADS} free leads, so new leads to them are on hold.\n\nOnce they've paid, open https://yardandhomeqc.com/admin/ and press Start plan.\n\nCompany email: ${c.email}\nCompany phone: ${phoneText(c.phone)}` }), "Owner email");
+    }
+    return true;
+  }
+  return false;
+}
+
+async function sha(s: string) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 32);
+}
+
+export async function receive(env: Env, data: Record<string, any>): Promise<string> {
+  const lead = cleanLead(data, env.now);
+  if (!lead) return "ignored";
+  // The same person asking for the same work twice in a calendar month is one lead.
+  const fresh = await env.store.create(`seen/${await sha(`${lead.phone}|${lead.job}|${lead.at.slice(0, 7)}`)}`, { lead: lead.id });
+  if (!fresh) { await env.store.set(`lead/${lead.id}`, { ...lead, status: "duplicate" }); return "duplicate"; }
+  await env.store.set(`lead/${lead.id}`, lead);
+  await env.store.set(`held/${lead.id}`, { at: lead.at });
+  if (await assign(env, lead)) return "sent";
+  if (lead.email) await quietly(env.send(customerHeld(lead)), "Customer email");
+  return "held";
+}
+
+export async function sweep(env: Env) {
+  const out = { sent: 0, expired: 0, held: 0 };
+  for (const key of (await env.store.keys("held/")).sort()) {
+    const lead: Lead | null = await env.store.get(`lead/${key.slice(5)}`);
+    if (!lead || lead.status !== "held") { await env.store.del(key); continue; }
+    if (await assign(env, lead)) { out.sent++; continue; }
+    if (env.now.getTime() - Date.parse(lead.at) > HOLD_DAYS * 864e5) {
+      if (lead.email) await quietly(env.send(customerNone(lead)), "Customer email");
+      await env.store.set(`lead/${lead.id}`, { ...lead, status: "expired" });
+      await env.store.del(key); out.expired++;
+    } else out.held++;
+  }
+  return out;
+}
+
+export async function saveCompany(env: Env, d: any): Promise<Company> {
+  const old: Company | null = d.id ? await env.store.get(`company/${line(d.id, 40)}`) : null;
+  if (d.id && !old) throw new Error("That company no longer exists.");
+  const name = line(d.name, 100), email = line(d.email, 200), phone = digits(d.phone);
+  const trades = TRADES.filter((t) => (d.trades ?? []).includes(t));
+  const raw = String(d.zips ?? "").split(/[\s,]+/).filter(Boolean);
+  if (!name) throw new Error("Add the company name.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Check the email address.");
+  if (phone.length !== 10) throw new Error("Enter a 10-digit phone number.");
+  if (!trades.length) throw new Error("Pick at least one type of work.");
+  if (raw.some((z) => !/^\d{5}$/.test(z))) throw new Error("ZIP codes need 5 digits each.");
+  if (![3, 6, 10].includes(Number(d.monthly))) throw new Error("Pick a plan.");
+  const c: Company = { ...(old ?? { id: crypto.randomUUID().slice(0, 8), status: "trial", created: env.now.toISOString() }), name, email, phone, trades, zips: [...new Set(raw)], monthly: Number(d.monthly) } as Company;
+  await env.store.set(`company/${c.id}`, c);
+  return c;
+}
+
+export async function setStatus(env: Env, id: string, action: string): Promise<Company> {
+  const c: Company | null = await env.store.get(`company/${line(id, 40)}`);
+  if (!c) throw new Error("That company no longer exists.");
+  if (action === "start" && c.status !== "active") Object.assign(c, { status: "active", planStart: env.now.toISOString(), skipped: 0 });
+  else if (action === "pause" && (c.status === "trial" || c.status === "active")) Object.assign(c, { resumeTo: c.status, status: "paused", pausedMonth: c.planStart ? planMonths(new Date(c.planStart), env.now) : 0 });
+  else if (action === "resume" && c.status === "paused") {
+    // Months spent paused don't add leads.
+    if (c.planStart) c.skipped = (c.skipped ?? 0) + Math.max(0, planMonths(new Date(c.planStart), env.now) - (c.pausedMonth ?? 0));
+    c.status = c.resumeTo ?? "trial";
+  }
+  else if (action === "remove") c.status = "removed";
+  else throw new Error("That can't be done right now.");
+  await env.store.set(`company/${c.id}`, c);
+  return c;
+}
+
+export async function overview(env: Env) {
+  const list = await Promise.all((await companies(env.store)).map(async (c) => ({ ...c, ...(await usage(env.store, c, env.now)) })));
+  const keys = (await env.store.keys("lead/")).sort().reverse().slice(0, 50);
+  return { companies: list.sort((a, b) => a.name.localeCompare(b.name)), leads: (await Promise.all(keys.map((k) => env.store.get(k)))).filter(Boolean) };
+}
