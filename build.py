@@ -3,7 +3,13 @@ import html, os, re, shutil
 SITE = 'https://yardandhomeqc.com'
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(ROOT, 'public')
-SCENE = open(os.path.join(ROOT, 'src/scene.svg')).read()
+def icon(d): return f'<svg viewBox="0 0 48 48" aria-hidden="true">{d}</svg>'
+ICONS = {
+ 'tree': icon('<path d="M24 44V20M24 32l8-7M24 27l-6-5"/><path d="M15 34a10 10 0 0 1-4-18 13 13 0 0 1 26 0 10 10 0 0 1-4 18"/>'),
+ 'concrete': icon('<path d="M5 30l19-10 19 10-19 10z"/><path d="M5 30v5l19 10 19-10v-5M24 40v5M14.5 25l19 10M33.500 25l-19 10"/><path d="M12 14h24"/>'),
+ 'landscaping': icon('<path d="M24 42V22"/><path d="M24 26C13 26 9 19 9 9c10 0 15 6 15 17zM24 32c0-9 5-14 15-14 0 9-5 14-15 14z"/><path d="M8 42h32"/>'),
+ 'gutters': icon('<path d="M4 22L24 7l20 15"/><path d="M6 22h36v6H6z"/><path d="M36 28v9l5 5"/>'),
+}
 DATE = '2026-12-22'
 pages = []
 
@@ -15,9 +21,9 @@ def page(path, title, desc, body, index=True):
 <title>{title}</title><meta name="description" content="{html.escape(desc)}">{robots}
 <link rel="canonical" href="{url}"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 <meta property="og:title" content="{title}"><meta property="og:description" content="{html.escape(desc)}"><meta property="og:url" content="{url}"><meta property="og:type" content="website"><meta property="og:site_name" content="Yard and Home QC">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="/style.css"></head><body>
-<header><div class="in"><a class="logo" href="/">Yard and Home QC</a><nav aria-label="Main"><a href="/tree-removal/">Trees</a><a href="/concrete/">Concrete</a><a href="/landscaping/">Landscaping</a><a href="/gutters/">Gutters</a><a href="/quote/">Get a quote</a></nav></div></header>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<meta name="theme-color" content="#12372a"><link rel="stylesheet" href="/style.css"></head><body>
+<header><div class="in"><a class="logo" href="/">Yard and Home QC</a><nav aria-label="Main"><a href="/tree-removal/">Trees</a><a href="/concrete/">Concrete</a><a href="/landscaping/">Landscaping</a><a href="/gutters/">Gutters</a></nav><a class="btn" href="/quote/">Get a quote</a></div></header>
 <main>{body}</main>
 <footer class="band"><div class="in"><h2>Yard and Home QC</h2><p>Yard and Home QC is a referral service, not a contractor. Companies pay us for the requests we send. The companies are independent and responsible for their own work.</p>
 <p class="fl"><a href="/quote/">Get a quote</a><a href="/for-companies/">For companies</a><a href="/contact/">Contact</a><a href="/privacy/">Privacy</a></p></div></footer></body></html>'''
@@ -46,18 +52,20 @@ NAME = field('Your name', '<input id="name" name="name" autocomplete="name" requ
 PHONE = field('Phone', r'<input id="phone" name="phone" type="tel" autocomplete="tel" required pattern="[\d\s\(\)\.\+\-]{10,}" title="Enter a 10-digit phone number">')
 
 shutil.rmtree(OUT, ignore_errors=True); os.makedirs(OUT)
-shutil.copy(os.path.join(ROOT, 'src/style.css'), OUT); shutil.copy(os.path.join(ROOT, 'src/icon.svg'), OUT)
+shutil.copy(os.path.join(ROOT, 'src/style.css'), OUT); shutil.copy(os.path.join(ROOT, 'src/icon.svg'), OUT); shutil.copy(os.path.join(ROOT, 'src/contours.svg'), OUT)
 
 page('/', 'Tree, Concrete, Landscaping and Gutter Quotes | Yard and Home QC',
  'Tell us about your yard or home project once and we connect you with one local company. Serving Davenport, Bettendorf, Moline, East Moline and Rock Island.',
- f'''<div class="hero"><h1>Find a local pro for your home project</h1><p>Tell us about the job once. We'll pass it to one Quad Cities company that does that work. It's free for homeowners.</p>{btn('Request a quote','/quote/')}</div>{SCENE}
-<div class="band"><div class="in"><h2>What do you need done?</h2><ul class="jobs">
-<li><a href="/tree-removal/"><h3>Tree removal</h3><span>Dead or leaning trees, storm damage, trimming and stump grinding</span><b>See details</b></a></li>
-<li><a href="/concrete/"><h3>Concrete</h3><span>Driveways, patios, sidewalks, steps and garage floors</span><b>See details</b></a></li>
-<li><a href="/landscaping/"><h3>Landscaping</h3><span>Retaining walls, planting beds, sod, drainage and yard cleanup</span><b>See details</b></a></li>
-<li><a href="/gutters/"><h3>Gutters</h3><span>New gutters, repairs, guards and cleaning</span><b>See details</b></a></li></ul></div></div>
+ f'''<div class="band top hero"><div class="in cols"><div><h1>Find a local pro for your home project</h1><p>Tell us about the job once. We'll pass it to one Quad Cities company that does that work. It's free for homeowners.</p><p class="sub">Davenport, Bettendorf, Moline, East Moline, Rock Island and nearby</p></div>
+<form class="start" action="/quote/" method="get"><h2 class="s">Start your request</h2><div class="f"><label for="job">What do you need done?</label><select id="job" name="job"><option value="tree-removal">Tree removal</option><option value="concrete">Concrete</option><option value="landscaping">Landscaping</option><option value="gutters">Gutters</option></select></div><div class="f"><label for="zip">ZIP code of the job</label><input id="zip" name="zip" inputmode="numeric" maxlength="5" autocomplete="postal-code" placeholder="52801"></div><button class="btn">Continue</button></form></div></div>
+<div class="band"><div class="in"><h2>What we can help with</h2><div class="jobs">
+<a href="/tree-removal/">{ICONS['tree']}<h3>Tree removal</h3><p>Dead or leaning trees, storm damage, trimming and stump grinding</p><b>See details</b></a>
+<a href="/concrete/">{ICONS['concrete']}<h3>Concrete</h3><p>Driveways, patios, sidewalks, steps and garage floors</p><b>See details</b></a>
+<a href="/landscaping/">{ICONS['landscaping']}<h3>Landscaping</h3><p>Retaining walls, planting beds, sod, drainage and yard cleanup</p><b>See details</b></a>
+<a href="/gutters/">{ICONS['gutters']}<h3>Gutters</h3><p>New gutters, repairs, guards and cleaning</p><b>See details</b></a></div></div></div>
 <div class="band leaf"><div class="in"><h2>How it works</h2><div class="cols"><div><h3>You describe the job</h3><p>Pick the type of work, add your ZIP code and tell us what's going on.</p></div><div><h3>One company gets it</h3><p>We share your request with one local company, so your number isn't passed to a long list.</p></div><div><h3>You decide</h3><p>They contact you to talk it over and arrange a quote. You're never obligated to hire them.</p></div></div></div></div>
-<div class="band"><div class="in"><h2>Good to know</h2><div class="cols"><div><h3>Who does the work?</h3><p>An independent local company. We connect you with them and don't do the work ourselves.</p></div><div><h3>How is this free?</h3><p>Companies pay us for the requests we send them. Homeowners don't pay us anything.</p></div><div><h3>What should I check first?</h3><p>Before work starts, ask for a written price, proof of insurance and any license your city requires.</p></div></div></div></div>''')
+<div class="band"><div class="in cols"><h2>Good to know</h2><div class="faq"><div><h3>Who does the work?</h3><p>An independent local company. We connect you with them and don't do the work ourselves.</p></div><div><h3>How is this free?</h3><p>Companies pay us for the requests we send them. Homeowners don't pay us anything.</p></div><div><h3>What should I check first?</h3><p>Before work starts, ask for a written price, proof of insurance and any license your city requires.</p></div></div></div></div>
+<div class="band top slim"><div class="in row"><div><h2>Run a local company?</h2><p>Get requests from Quad Cities homeowners that go to you and nobody else.</p></div><a class="btn" href="/for-companies/">See how it works</a></div></div>''')
 
 trade('/tree-removal/', 'tree-removal', 'Tree Removal in Davenport, Bettendorf and Moline | Yard and Home QC',
  'Dead ash, storm damage or a tree too close to the house? See warning signs, typical Davenport prices and request a quote from one local tree company.',
@@ -105,7 +113,7 @@ trade('/gutters/', 'gutters', 'Gutter Installation, Repair and Cleaning in the Q
 
 EMAIL = field('Email', '<input id="email" name="email" type="email" autocomplete="email" required>')
 page('/quote/', 'Request a Free Quote | Yard and Home QC', 'Tell us about your tree, concrete, landscaping or gutter job and we connect you with one local Quad Cities company. Free for homeowners.',
- '<div class="band top full"><div class="in cols"><div><h1>Tell us about the job</h1><p>We\'ll share your request with one local company that does this kind of work. They\'ll contact you to arrange a quote.</p><p>We\'re still signing up our first local companies. We\'ll email you either way, whether or not we find a match.</p><p>We cover Davenport, Bettendorf, Moline, East Moline, Rock Island and nearby towns.</p></div><div>'
+ '<div class="band soft full"><div class="in cols"><div><h1>Tell us about the job</h1><p>We\'ll share your request with one local company that does this kind of work. They\'ll contact you to arrange a quote.</p><p>We\'re still signing up our first local companies. We\'ll email you either way, whether or not we find a match.</p><p>We cover Davenport, Bettendorf, Moline, East Moline, Rock Island and nearby towns.</p></div><div>'
  + form('quote', '/thank-you/', 'New quote request from Yard and Home QC',
   '<div class="two">' + field('Type of work','<select id="job" name="job"><option value="Tree removal">Tree removal</option><option value="Concrete">Concrete</option><option value="Landscaping">Landscaping</option><option value="Gutters">Gutters</option></select>')
   + field('When do you need it?','<select id="when" name="timing"><option>As soon as possible</option><option>Within a month</option><option>In one to three months</option><option>Just getting prices</option></select>') + '</div>'
@@ -113,7 +121,7 @@ page('/quote/', 'Request a Free Quote | Yard and Home QC', 'Tell us about your t
   + '<div class="two">' + NAME + PHONE + '</div>'
   + EMAIL + field('ZIP code of the job', r'<input id="zip" name="zip" inputmode="numeric" autocomplete="postal-code" required maxlength="5" pattern="(527|528|612)\d{2}" title="Enter a Quad Cities area ZIP code, starting with 527, 528 or 612">')
   + '<div class="f"><label class="ok" for="consent"><input id="consent" name="consent" type="checkbox" required value="Agreed: share this request with one local company, which may call or text me about it at the number above."><span>Share this request with one local company, which may call or text me about it at the number above. See our <a href="/privacy/">privacy policy</a>.</span></label></div>', 'Send my request')
- + '''</div></div></div><script>{const j=new URLSearchParams(location.search).get('job'),m={'tree-removal':'Tree removal',concrete:'Concrete',landscaping:'Landscaping',gutters:'Gutters'}[j];if(m)document.getElementById('job').value=m}</script>''')
+ + '''</div></div></div><script>{const q=new URLSearchParams(location.search),j=q.get('job'),z=q.get('zip')||'';if(/^\\d{1,5}$/.test(z))document.getElementById('zip').value=z;const m={'tree-removal':'Tree removal',concrete:'Concrete',landscaping:'Landscaping',gutters:'Gutters'}[j];if(m)document.getElementById('job').value=m}</script>''')
 
 plans = [('Starter','$99',3,'Open now'),('Growth','$189',6,'Coming soon'),('Pro','$299',10,'Coming soon')]
 page('/for-companies/', 'Leads for Quad Cities Contractors | Yard and Home QC', 'Exclusive quote requests from Quad Cities homeowners for tree, concrete, landscaping and gutter companies. Each request goes to one company.',
@@ -122,20 +130,20 @@ page('/for-companies/', 'Leads for Quad Cities Contractors | Yard and Home QC', 
  + '<div class="band leaf"><div class="in"><h2>Monthly plans</h2><p>One flat price each month. If we send fewer leads than your plan includes, we add the missing ones to a later month at no extra cost. Cancel anytime.</p><div class="pg">'
  + ''.join(f'<div class="plan"><h3>{n}</h3><p class="amt">{p}</p><p>a month</p><p><b>{c} exclusive leads</b></p><p>Missing leads carry over</p><p class="st{" open" if s=="Open now" else ""}">{s}</p></div>' for n,p,c,s in plans)
  + '</div><p>These prices are for tree removal, landscaping and gutters. Concrete is priced separately. A lead is a request for work you do, in the area you serve, with a working phone number. Winning the job is up to you, so we don\'t give refunds or credits for leads that don\'t hire you.</p></div></div>'
- + '<div class="band top" id="join"><div class="in cols"><div><h2>Ask about a spot</h2><p>We\'re starting with one company for each type of work. Tell us what you do and we\'ll get in touch. This isn\'t a contract and you won\'t be charged.</p></div>'
+ + '<div class="band" id="join"><div class="in cols"><div><h2>Ask about a spot</h2><p>We\'re starting with one company for each type of work. Tell us what you do and we\'ll get in touch. This isn\'t a contract and you won\'t be charged.</p></div>'
  + form('company', '/thank-you-companies/', 'New company inquiry from Yard and Home QC', field('Company name','<input id="company" name="company" autocomplete="organization" required>') + '<div class="two">' + NAME + PHONE + '</div>' + field('What work do you want, and in which towns?','<textarea id="work" name="work" rows="4" required></textarea>'), 'Send') + '</div></div>')
 
 page('/contact/', 'Contact | Yard and Home QC', 'Contact Yard and Home QC with a question or a request about your information.',
- '<div class="band top full"><div class="in cols"><div><h1>Contact us</h1><p>Have a question, a problem with a company we sent you to, or want your information deleted? Send a message.</p><p>If you need work done, <a href="/quote/">request a quote</a> instead.</p></div>'
+ '<div class="band soft full"><div class="in cols"><div><h1>Contact us</h1><p>Have a question, a problem with a company we sent you to, or want your information deleted? Send a message.</p><p>If you need work done, <a href="/quote/">request a quote</a> instead.</p></div>'
  + form('contact', '/thank-you-message/', 'New message from Yard and Home QC', NAME + field('Email','<input id="email" name="email" type="email" autocomplete="email" required>') + field('Message','<textarea id="message" name="message" rows="5" required></textarea>'), 'Send message') + '</div></div>')
 
 page('/admin/', 'Manage Leads | Yard and Home QC', 'Private page', open(os.path.join(ROOT, 'src/admin.html')).read(), False)
 
-def thanks(path, h, p, b): page(path, 'Thank You | Yard and Home QC', h, f'<div class="band top full"><div class="in"><h1>{h}</h1><p>{p}</p>{b}</div></div>', False)
+def thanks(path, h, p, b): page(path, 'Thank You | Yard and Home QC', h, f'<div class="band soft full"><div class="in"><h1>{h}</h1><p>{p}</p>{b}</div></div>', False)
 thanks('/thank-you/', 'We got your request', "If we have a local company that fits, we'll email you their name and they'll call or text you. If we don't have one yet, we'll keep looking for 3 days and email you either way. Before you hire anyone, get the price in writing and ask for proof of insurance.", btn('Back to the homepage','/'))
 thanks('/thank-you-companies/', 'Thanks for reaching out', "We'll call to talk about the work you want. Nothing is charged for asking.", btn('Back to the homepage','/'))
 thanks('/thank-you-message/', 'We got your message', "We'll reply by email.", btn('Back to the homepage','/'))
-page('/404', 'Page Not Found | Yard and Home QC', 'Page not found', f'<div class="band top full"><div class="in"><h1>We can\'t find that page</h1><p>It may have moved. Try the homepage or request a quote.</p>{btn("Go to the homepage","/")}</div></div>', False)
+page('/404', 'Page Not Found | Yard and Home QC', 'Page not found', f'<div class="band soft full"><div class="in"><h1>We can\'t find that page</h1><p>It may have moved. Try the homepage or request a quote.</p>{btn("Go to the homepage","/")}</div></div>', False)
 
 page('/privacy/', 'Privacy Policy | Yard and Home QC', 'What Yard and Home QC collects, who sees it and how to have it deleted.',
  '''<div class="band"><div class="in prose"><h1>Privacy policy</h1><p>Last updated December 22, 2026</p>
