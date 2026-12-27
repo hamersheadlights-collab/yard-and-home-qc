@@ -2,6 +2,10 @@
 export const TRADES = ["Tree removal", "Concrete", "Landscaping", "Gutters"];
 export const FREE_LEADS = 3;
 export const HOLD_DAYS = 3;
+const LOCAL_ZIP = /^(527|528|612)\d{2}$/; // keep in step with the quote form
+const LINK = /https?:\/\/|www\.|\b[a-z0-9-]+\.[a-z]{2,}\//gi;
+const ACKS_PER_DAY = 3; // "we got your request" emails to one address
+const LOCK_MS = 120_000;
 
 export type Store = {
   get(key: string): Promise<any>;
@@ -30,7 +34,9 @@ const line = (s: unknown, n: number) => String(s ?? "").replace(/\s+/g, " ").tri
 export function cleanLead(d: Record<string, any>, now: Date): Lead | null {
   if (!TRADES.includes(d.job) || !d.consent) return null;
   const phone = digits(d.phone), zip = line(d.zip, 5), email = line(d.email, 200);
-  if (!/^[2-9]\d{9}$/.test(phone) || /^(\d)\1+$/.test(phone) || !/^\d{5}$/.test(zip)) return null;
+  if (!/^[2-9]\d{9}$/.test(phone) || /^(\d)\1+$/.test(phone) || !LOCAL_ZIP.test(zip)) return null;
+  // Names go into emails we send, so they can't carry links. Three or more links in a message is spam.
+  if (!line(d.name, 100) || String(d.name).match(LINK) || (String(d.details ?? "").match(LINK) ?? []).length > 2) return null;
   return {
     id: now.toISOString().replace(/[:.]/g, "-") + "_" + crypto.randomUUID().slice(0, 8), at: now.toISOString(),
     job: d.job, timing: line(d.timing, 60), details: String(d.details ?? "").trim().slice(0, 3000), name: line(d.name, 100),
@@ -52,7 +58,7 @@ export async function usage(store: Store, c: Company, now: Date) {
     const from = c.planStart.replace(/[:.]/g, "-");
     const used = sent.filter((k) => k >= from).length;
     // Counting from day one means unsent leads carry over on their own.
-    return { total: sent.length, left: Math.max(0, c.monthly * (planMonths(new Date(c.planStart), now) - (c.skipped ?? 0)) - used), last: sent.at(-1) ?? "" };
+    return { total: sent.length, left: Math.max(0, Math.round(c.monthly * (planMonths(new Date(c.planStart), now) - (c.skipped ?? 0)) - used)), last: sent.at(-1) ?? "" };
   }
   return { total: sent.length, left: c.status === "trial" ? Math.max(0, FREE_LEADS - sent.length) : 0, last: sent.at(-1) ?? "" };
 }
@@ -113,7 +119,7 @@ const customerNone = (l: Lead): Mail => ({
   to: l.email, id: `cust-none-${l.id}`, subject: "We couldn't find a company for your request",
   text: `Hi ${l.name},
 
-We're sorry, but we couldn't match your ${l.job.toLowerCase()} request with a local company this time. We haven't shared your information with anyone.
+We're sorry, but we couldn't match your ${l.job.toLowerCase()} request with a local company this time.${l.companyId ? "" : " We haven't shared your information with anyone."}
 
 You're welcome to try us again later.
 
@@ -125,25 +131,54 @@ async function quietly(p: Promise<unknown>, what: string) {
   try { await p; } catch (e) { console.error(`${what} failed:`, (e as Error).message); }
 }
 
-export async function assign(env: Env, lead: Lead): Promise<boolean> {
-  const { store, now } = env, options: { c: Company; left: number; total: number; last: string }[] = [];
-  for (const c of await companies(store)) {
-    if (!["trial", "active"].includes(c.status) || !c.trades.includes(lead.job)) continue;
-    if (c.zips.length && !c.zips.includes(lead.zip)) continue;
-    const u = await usage(store, c, now);
-    if (u.left > 0) options.push({ c, ...u });
+const pause = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+
+// Only one lead is assigned at a time, so two jobs can't send the same lead twice or go over a plan.
+async function locked<T>(store: Store, work: () => Promise<T>): Promise<T | null> {
+  const key = "lock/assign", mine = crypto.randomUUID();
+  for (let i = 0; i < 60; i++) {
+    if (await store.create(key, { mine, at: Date.now() })) {
+      try { return await work(); }
+      finally { if ((await store.get(key))?.mine === mine) await store.del(key); }
+    }
+    const held = await store.get(key);
+    if (held && Date.now() - held.at > LOCK_MS) await store.del(key); // left behind by a crash
+    else await pause(100 + Math.random() * 200);
   }
+  console.error("The assign lock stayed busy, so this lead waits for the daily run.");
+  return null;
+}
+
+export async function assign(env: Env, lead: Lead): Promise<boolean> {
+  return (await locked(env.store, () => assignNow(env, lead.id))) ?? false;
+}
+
+async function assignNow(env: Env, id: string): Promise<boolean> {
+  const { store, now } = env;
+  const lead: Lead | null = await store.get(`lead/${id}`);
+  if (!lead || lead.status !== "held") return lead?.status === "sent"; // another job already finished it
+  const fits = (await companies(store)).filter((c) => ["trial", "active"].includes(c.status) && c.trades.includes(lead.job)
+    && (!c.zips.length || c.zips.includes(lead.zip)) && (!lead.companyId || lead.companyId === c.id));
+  const options = (await Promise.all(fits.map(async (c) => ({ c, ...(await usage(store, c, now)) })))).filter((o) => o.left > 0);
   options.sort((a, b) => (a.last < b.last ? -1 : a.last > b.last ? 1 : 0)); // whoever has waited longest goes first
   for (const { c, left, total } of options) {
+    // Note the company first. If the email's fate is unclear, this lead can only be retried with them.
+    await store.set(`lead/${id}`, { ...lead, companyId: c.id });
     try { await env.send(companyMail(lead, c, left - 1, env)); }
-    catch (e) { console.error(`Lead ${lead.id} could not be emailed to company ${c.id}:`, (e as Error).message); break; } // stays held, retried daily; never offered to a second company
-    const at = now.toISOString();
-    await store.set(`sent/${c.id}/${at.replace(/[:.]/g, "-")}_${lead.id.slice(-8)}`, { lead: lead.id });
-    await store.set(`lead/${lead.id}`, { ...lead, status: "sent", companyId: c.id, companyName: c.name, sentAt: at });
-    await store.del(`held/${lead.id}`);
+    catch (e) {
+      console.error(`Lead ${id} could not be emailed to company ${c.id}:`, (e as Error).message);
+      if (!(e as { rejected?: boolean }).rejected) return false;
+      const { companyId, ...free } = lead; await store.set(`lead/${id}`, free); // definitely not sent, so others may have it
+      continue;
+    }
+    const at = now.toISOString(), tail = `_${id.slice(-8)}`;
+    if (!(await store.keys(`sent/${c.id}/`)).some((k) => k.endsWith(tail))) await store.set(`sent/${c.id}/${at.replace(/[:.]/g, "-")}${tail}`, { lead: id });
+    await store.set(`lead/${id}`, { ...lead, status: "sent", companyId: c.id, companyName: c.name, sentAt: at });
+    await store.del(`held/${id}`);
     if (lead.email) await quietly(env.send(customerSent(lead, c)), "Customer email");
-    if (c.status === "trial" && total + 1 >= FREE_LEADS) {
-      await store.set(`company/${c.id}`, { ...c, status: "waiting" });
+    const latest: Company | null = await store.get(`company/${c.id}`);
+    if (latest?.status === "trial" && total + 1 >= FREE_LEADS) {
+      await store.set(`company/${c.id}`, { ...latest, status: "waiting" });
       if (env.owner) await quietly(env.send({ to: env.owner, id: `trial-${c.id}`, subject: `${c.name} has used its free leads`,
         text: `${c.name} has received all ${FREE_LEADS} free leads, so new leads to them are on hold.\n\nOnce they've paid, open https://yardandhomeqc.com/admin/ and press Start plan.\n\nCompany email: ${c.email}\nCompany phone: ${phoneText(c.phone)}` }), "Owner email");
     }
@@ -161,33 +196,53 @@ export async function receive(env: Env, data: Record<string, any>): Promise<stri
   const lead = cleanLead(data, env.now);
   if (!lead) return "ignored";
   // The same person asking for the same work twice in a calendar month is one lead.
-  const fresh = await env.store.create(`seen/${await sha(`${lead.phone}|${lead.job}|${lead.at.slice(0, 7)}`)}`, { lead: lead.id });
-  if (!fresh) { await env.store.set(`lead/${lead.id}`, { ...lead, status: "duplicate" }); return "duplicate"; }
+  // The first request stops counting if it expired without a match or was never saved.
+  const seen = `seen/${await sha(`${lead.phone}|${lead.job}|${lead.at.slice(0, 7)}`)}`;
+  if (!(await env.store.create(seen, { lead: lead.id }))) {
+    const first: Lead | null = await env.store.get(`lead/${(await env.store.get(seen))?.lead}`);
+    if (first && first.status !== "expired") { await env.store.set(`lead/${lead.id}`, { ...lead, status: "duplicate" }); return "duplicate"; }
+    await env.store.set(seen, { lead: lead.id });
+  }
   await env.store.set(`lead/${lead.id}`, lead);
   await env.store.set(`held/${lead.id}`, { at: lead.at });
   if (await assign(env, lead)) return "sent";
-  if (lead.email) await quietly(env.send(customerHeld(lead)), "Customer email");
+  if (lead.email && (await mayAcknowledge(env, lead))) await quietly(env.send(customerHeld(lead)), "Customer email");
   return "held";
+}
+
+// Stops someone using the form to flood another person's inbox.
+async function mayAcknowledge(env: Env, lead: Lead) {
+  const who = await sha(`ack|${lead.email.toLowerCase()}|${lead.at.slice(0, 10)}`);
+  for (let i = 0; i < ACKS_PER_DAY; i++) if (await env.store.create(`seen/${who}-${i}`, { lead: lead.id })) return true;
+  return false;
 }
 
 export async function sweep(env: Env) {
   const out = { sent: 0, expired: 0, held: 0 };
   for (const key of (await env.store.keys("held/")).sort()) {
-    const lead: Lead | null = await env.store.get(`lead/${key.slice(5)}`);
-    if (!lead || lead.status !== "held") { await env.store.del(key); continue; }
-    if (await assign(env, lead)) { out.sent++; continue; }
-    if (env.now.getTime() - Date.parse(lead.at) > HOLD_DAYS * 864e5) {
-      if (lead.email) await quietly(env.send(customerNone(lead)), "Customer email");
-      await env.store.set(`lead/${lead.id}`, { ...lead, status: "expired" });
-      await env.store.del(key); out.expired++;
-    } else out.held++;
+    try {
+      const id = key.slice(5), lead: Lead | null = await env.store.get(`lead/${id}`);
+      if (!lead || lead.status !== "held") { await env.store.del(key); continue; }
+      if (await assign(env, lead)) { out.sent++; continue; }
+      if (env.now.getTime() - Date.parse(lead.at) <= HOLD_DAYS * 864e5) { out.held++; continue; }
+      const closed = await locked(env.store, async () => {
+        const latest: Lead | null = await env.store.get(`lead/${id}`);
+        if (latest?.status !== "held") return null;
+        await env.store.set(`lead/${id}`, { ...latest, status: "expired" });
+        await env.store.del(key);
+        return latest;
+      });
+      if (!closed) continue;
+      out.expired++;
+      if (closed.email) await quietly(env.send(customerNone(closed)), "Customer email");
+    } catch (e) { console.error(`${key} was skipped:`, (e as Error).message); }
   }
   return out;
 }
 
 export async function saveCompany(env: Env, d: any): Promise<Company> {
   const old: Company | null = d.id ? await env.store.get(`company/${line(d.id, 40)}`) : null;
-  if (d.id && !old) throw new Error("That company no longer exists.");
+  if (d.id && (!old || old.status === "removed")) throw new Error("That company no longer exists.");
   const name = line(d.name, 100), email = line(d.email, 200), phone = digits(d.phone);
   const trades = TRADES.filter((t) => (d.trades ?? []).includes(t));
   const raw = String(d.zips ?? "").split(/[\s,]+/).filter(Boolean);
@@ -198,14 +253,22 @@ export async function saveCompany(env: Env, d: any): Promise<Company> {
   if (raw.some((z) => !/^\d{5}$/.test(z))) throw new Error("ZIP codes need 5 digits each.");
   if (![3, 6, 10].includes(Number(d.monthly))) throw new Error("Pick a plan.");
   const c: Company = { ...(old ?? { id: crypto.randomUUID().slice(0, 8), status: "trial", created: env.now.toISOString() }), name, email, phone, trades, zips: [...new Set(raw)], monthly: Number(d.monthly) } as Company;
+  if (old?.planStart && c.monthly !== old.monthly) {
+    // Move to the new size from this month on. Leads already sent or carried over stay as they are.
+    const month = old.status === "paused" ? old.pausedMonth ?? 1 : planMonths(new Date(old.planStart), env.now);
+    const from = old.planStart.replace(/[:.]/g, "-");
+    const used = (await env.store.keys(`sent/${c.id}/`)).filter((k) => k.split("/")[2] >= from).length;
+    const left = Math.max(0, old.monthly * (month - (old.skipped ?? 0)) - used + c.monthly - old.monthly);
+    c.skipped = month - (left + used) / c.monthly;
+  }
   await env.store.set(`company/${c.id}`, c);
   return c;
 }
 
 export async function setStatus(env: Env, id: string, action: string): Promise<Company> {
   const c: Company | null = await env.store.get(`company/${line(id, 40)}`);
-  if (!c) throw new Error("That company no longer exists.");
-  if (action === "start" && c.status !== "active") Object.assign(c, { status: "active", planStart: env.now.toISOString(), skipped: 0 });
+  if (!c || c.status === "removed") throw new Error("That company no longer exists.");
+  if (action === "start" && c.status !== "active" && !(c.status === "paused" && c.planStart)) Object.assign(c, { status: "active", planStart: env.now.toISOString(), skipped: 0 });
   else if (action === "pause" && (c.status === "trial" || c.status === "active")) Object.assign(c, { resumeTo: c.status, status: "paused", pausedMonth: c.planStart ? planMonths(new Date(c.planStart), env.now) : 0 });
   else if (action === "resume" && c.status === "paused") {
     // Months spent paused don't add leads.

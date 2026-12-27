@@ -1,0 +1,1 @@
+{const q=new URLSearchParams(location.search),j=q.get('job'),z=q.get('zip')||'';if(/^\d{1,5}$/.test(z))document.getElementById('zip').value=z;const m={'tree-removal':'Tree removal',concrete:'Concrete',landscaping:'Landscaping',gutters:'Gutters'}[j];if(m)document.getElementById('job').value=m}

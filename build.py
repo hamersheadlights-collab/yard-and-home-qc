@@ -49,10 +49,10 @@ def field(label, control):
     i = re.search(r'id="([^"]+)"', control).group(1)
     return f'<div class="f"><label for="{i}">{label}</label>{control}</div>'
 NAME = field('Your name', '<input id="name" name="name" autocomplete="name" required>')
-PHONE = field('Phone', r'<input id="phone" name="phone" type="tel" autocomplete="tel" required pattern="[\d\s\(\)\.\+\-]{10,}" title="Enter a 10-digit phone number">')
+PHONE = field('Phone', r'<input id="phone" name="phone" type="tel" autocomplete="tel" required pattern="\D*1?\D*[2-9](\D*\d){9}\D*" title="Enter a 10-digit phone number, starting with the area code">')
 
 shutil.rmtree(OUT, ignore_errors=True); os.makedirs(OUT)
-shutil.copy(os.path.join(ROOT, 'src/style.css'), OUT); shutil.copy(os.path.join(ROOT, 'src/icon.svg'), OUT); shutil.copy(os.path.join(ROOT, 'src/contours.svg'), OUT)
+shutil.copy(os.path.join(ROOT, 'src/style.css'), OUT); shutil.copy(os.path.join(ROOT, 'src/icon.svg'), OUT); [shutil.copy(os.path.join(ROOT, 'src', x), OUT) for x in ('contours.svg', 'quote.js', 'admin.js')]
 
 page('/', 'Tree, Concrete, Landscaping and Gutter Quotes | Yard and Home QC',
  'Tell us about your yard or home project once and we connect you with one local company. Serving Davenport, Bettendorf, Moline, East Moline and Rock Island.',
@@ -121,7 +121,7 @@ page('/quote/', 'Request a Free Quote | Yard and Home QC', 'Tell us about your t
   + '<div class="two">' + NAME + PHONE + '</div>'
   + EMAIL + field('ZIP code of the job', r'<input id="zip" name="zip" inputmode="numeric" autocomplete="postal-code" required maxlength="5" pattern="(527|528|612)\d{2}" title="Enter a Quad Cities area ZIP code, starting with 527, 528 or 612">')
   + '<div class="f"><label class="ok" for="consent"><input id="consent" name="consent" type="checkbox" required value="Agreed: share this request with one local company, which may call or text me about it at the number above."><span>Share this request with one local company, which may call or text me about it at the number above. See our <a href="/privacy/">privacy policy</a>.</span></label></div>', 'Send my request')
- + '''</div></div></div><script>{const q=new URLSearchParams(location.search),j=q.get('job'),z=q.get('zip')||'';if(/^\\d{1,5}$/.test(z))document.getElementById('zip').value=z;const m={'tree-removal':'Tree removal',concrete:'Concrete',landscaping:'Landscaping',gutters:'Gutters'}[j];if(m)document.getElementById('job').value=m}</script>''')
+ + '''</div></div></div><script src="/quote.js" defer></script>''')
 
 plans = [('Starter','$99',3,'Open now'),('Growth','$189',6,'Coming soon'),('Pro','$299',10,'Coming soon')]
 page('/for-companies/', 'Leads for Quad Cities Contractors | Yard and Home QC', 'Exclusive quote requests from Quad Cities homeowners for tree, concrete, landscaping and gutter companies. Each request goes to one company.',

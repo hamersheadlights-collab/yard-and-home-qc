@@ -7,11 +7,12 @@ async function send(m: Mail) {
   const key = setting("RESEND_API_KEY");
   if (!key) throw new Error("RESEND_API_KEY is not set");
   const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
+    method: "POST", signal: AbortSignal.timeout(10_000),
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Idempotency-Key": m.id },
     body: JSON.stringify({ from: setting("FROM_EMAIL") ?? "Yard and Home QC <leads@yardandhomeqc.com>", to: [m.to], subject: m.subject, text: m.text, ...(m.replyTo ? { reply_to: m.replyTo } : {}) }),
   });
-  if (!res.ok) throw new Error(`Resend answered ${res.status}`);
+  // A 4xx means it was refused. A 5xx or a timeout could mean anything, so it isn't marked as refused.
+  if (!res.ok) throw Object.assign(new Error(`Resend answered ${res.status}`), { rejected: res.status < 500 && res.status !== 409 });
 }
 
 export function live(): Env {
