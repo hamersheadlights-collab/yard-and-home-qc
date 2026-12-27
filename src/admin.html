@@ -8,5 +8,7 @@
 <div class="f"><label for="zips">ZIP codes they serve (leave blank for all)</label><input id="zips" placeholder="52722, 52807"></div>
 <div class="f"><label for="monthly">Plan</label><select id="monthly"><option value="3">Starter, 3 leads a month</option><option value="6">Growth, 6 leads a month</option><option value="10">Pro, 10 leads a month</option></select></div>
 <div class="acts"><button class="btn">Save company</button><button type="button" class="sm" id="clear">Clear form</button></div></form>
-<h2>Latest leads</h2><div id="leads"></div></div></div></div>
+<h2>Latest leads</h2><p>If a sent lead had a wrong number or wasn't work the company does, press Bad lead. They get another one in its place.</p><div id="leads"></div>
+<h2>Save a copy</h2><p>The backup holds everything. The spreadsheet lists every lead. Both contain people's phone numbers and emails, so keep them private.</p><div class="acts"><button type="button" class="sm" id="json">Download backup</button><button type="button" class="sm" id="csv">Download leads spreadsheet</button></div>
+<h2>Delete a homeowner's information</h2><p>Deletes every request from that person here. It can't be undone. Company plan counts don't change.</p><form id="del"><div class="f"><label for="who">Their phone number or email</label><input id="who" required maxlength="200" autocomplete="off"></div><button class="sm" id="delb">Delete their information</button></form></div></div></div>
 <script src="/admin.js" defer></script>

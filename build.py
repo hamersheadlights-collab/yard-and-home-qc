@@ -10,7 +10,7 @@ ICONS = {
  'landscaping': icon('<path d="M24 42V22"/><path d="M24 26C13 26 9 19 9 9c10 0 15 6 15 17zM24 32c0-9 5-14 15-14 0 9-5 14-15 14z"/><path d="M8 42h32"/>'),
  'gutters': icon('<path d="M4 22L24 7l20 15"/><path d="M6 22h36v6H6z"/><path d="M36 28v9l5 5"/>'),
 }
-DATE = '2026-12-22'
+DATE = '2026-12-26'
 pages = []
 
 def page(path, title, desc, body, index=True):
@@ -20,11 +20,11 @@ def page(path, title, desc, body, index=True):
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title}</title><meta name="description" content="{html.escape(desc)}">{robots}
 <link rel="canonical" href="{url}"><link rel="icon" href="/icon.svg" type="image/svg+xml">
-<meta property="og:title" content="{title}"><meta property="og:description" content="{html.escape(desc)}"><meta property="og:url" content="{url}"><meta property="og:type" content="website"><meta property="og:site_name" content="Yard and Home QC">
+<meta property="og:title" content="{title}"><meta property="og:description" content="{html.escape(desc)}"><meta property="og:url" content="{url}"><meta property="og:type" content="website"><meta property="og:site_name" content="Yard and Home QC"><meta property="og:image" content="{SITE}/share.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Yard and Home QC"><meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
-<meta name="theme-color" content="#12372a"><link rel="stylesheet" href="/style.css"></head><body>
+<meta name="theme-color" content="#12372a"><link rel="stylesheet" href="/style.css"></head><body><a class="skip" href="#main">Skip to main content</a>
 <header><div class="in"><a class="logo" href="/">Yard and Home QC</a><nav aria-label="Main"><a href="/tree-removal/">Trees</a><a href="/concrete/">Concrete</a><a href="/landscaping/">Landscaping</a><a href="/gutters/">Gutters</a></nav><a class="btn" href="/quote/">Get a quote</a></div></header>
-<main>{body}</main>
+<main id="main" tabindex="-1">{body}</main>
 <footer class="band"><div class="in"><h2>Yard and Home QC</h2><p>Yard and Home QC is a referral service, not a contractor. Companies pay us for the requests we send. The companies are independent and responsible for their own work.</p>
 <p class="fl"><a href="/quote/">Get a quote</a><a href="/for-companies/">For companies</a><a href="/contact/">Contact</a><a href="/privacy/">Privacy</a></p></div></footer></body></html>'''
     f = os.path.join(OUT, '404.html' if path == '/404' else path.strip('/') + '/index.html' if path != '/' else 'index.html')
@@ -48,11 +48,12 @@ def form(name, action, subject, fields, button):
 def field(label, control): 
     i = re.search(r'id="([^"]+)"', control).group(1)
     return f'<div class="f"><label for="{i}">{label}</label>{control}</div>'
-NAME = field('Your name', '<input id="name" name="name" autocomplete="name" required>')
-PHONE = field('Phone', r'<input id="phone" name="phone" type="tel" autocomplete="tel" required pattern="\D*1?\D*[2-9](\D*\d){9}\D*" title="Enter a 10-digit phone number, starting with the area code">')
+EMAIL = field('Email', r'<input id="email" name="email" type="email" autocomplete="email" required maxlength="200" pattern="[^\s@]+@[^\s@]+\.[^\s@]+" title="Enter a full email address, like name@example.com">')
+NAME = field('Your name', r'<input id="name" name="name" autocomplete="name" required maxlength="100" pattern="(?!.*(:\/\/|www\.|\.[A-Za-z]{2,}\/)).*\S.*" title="Enter your name, without any web links">')
+PHONE = field('Phone', r'<input id="phone" name="phone" type="tel" autocomplete="tel" required pattern="(?!\D*1?\D*(\d)(\D*\1){9}\D*$)\D*1?\D*[2-9](\D*\d){9}\D*" title="Enter a real 10-digit phone number, starting with the area code">')
 
 shutil.rmtree(OUT, ignore_errors=True); os.makedirs(OUT)
-shutil.copy(os.path.join(ROOT, 'src/style.css'), OUT); shutil.copy(os.path.join(ROOT, 'src/icon.svg'), OUT); [shutil.copy(os.path.join(ROOT, 'src', x), OUT) for x in ('contours.svg', 'quote.js', 'admin.js')]
+shutil.copy(os.path.join(ROOT, 'src/style.css'), OUT); shutil.copy(os.path.join(ROOT, 'src/icon.svg'), OUT); [shutil.copy(os.path.join(ROOT, 'src', x), OUT) for x in ('share.png', 'contours.svg', 'quote.js', 'admin.js')]
 
 page('/', 'Tree, Concrete, Landscaping and Gutter Quotes | Yard and Home QC',
  'Tell us about your yard or home project once and we connect you with one local company. Serving Davenport, Bettendorf, Moline, East Moline and Rock Island.',
@@ -73,7 +74,7 @@ trade('/tree-removal/', 'tree-removal', 'Tree Removal in Davenport, Bettendorf a
  ("If it's urgent", '<p>Stay well away from any tree or limb touching a power line, and call your electric utility. If someone is hurt or in immediate danger, call 911.</p><p>Our form isn\'t an emergency service.</p>'),
  'Signs a tree may need to come down', 'A tree professional can tell you whether trimming or treatment would be enough.',
  ['It has started leaning, or the lean is getting worse','Large limbs are dead, cracked or hanging','The trunk is hollow, split or has mushrooms at the base','Soil is lifting around the roots','An ash tree has a thinning top, sprouts low on the trunk, or heavy woodpecker damage'],
- '''<div><h2>What it costs in Davenport</h2><p class="price">About $816</p><p>That's the average HomeAdvisor listed for tree trimming and removal in Davenport when we checked in December 2026.</p></div><div><h3>Typical range: $420 to $1,549</h3><div class="rng"><i></i></div><div class="ends"><span>$75 low</span><span>$2,900 high</span></div><p style="margin-top:20px">Height, trunk size, access, nearby wires and stump removal all change the price. <a href="https://www.homeadvisor.com/tloc/Davenport-IA/Trees-and-Shrubs-Trim-or-Remove/">See the source</a></p></div>''',
+ '''<div><h2>What it costs in Davenport</h2><p class="price long">About $540 to $1,100</p><p>Published averages for tree removal in Davenport vary. Today's Homeowner lists $543 and HomeBlue lists $1,100. We checked both in December 2026.</p></div><div><h3>Published range: $210 to $1,900</h3><div class="rng"><i></i></div><div class="ends"><span>$210 low</span><span>$1,900 high</span></div><p style="margin-top:20px">Height, trunk size, access, nearby wires and stump removal all change the price. Both sites last updated these figures in early 2025, so today's prices may be higher.</p><p>Sources: <a href="https://todayshomeowner.com/near-me/iowa/davenport/tree-removal/">Today's Homeowner</a> and <a href="https://www.homeblue.com/tree-service/davenport-ia-tree-removal-cost.htm">HomeBlue</a></p></div>''',
  [('Ash trees and the emerald ash borer','This beetle was found in Davenport in 2015, and it kills untreated ash trees. Dead ash turns brittle, which makes removal riskier the longer it stands.'),
   ('Trees near the street','A tree between the sidewalk and the street may belong to the city, even if you mow around it. Check with your city before anyone cuts it. Davenport requires tree companies to be licensed, so ask to see the license.'),
   ('Ask about the stump','Stump grinding is often a separate charge. Ask whether the price includes grinding, hauling away the wood and filling the hole.')], 'Request a tree quote')
@@ -84,7 +85,7 @@ trade('/concrete/', 'concrete', 'Concrete Driveways and Patios in the Quad Citie
  ('Helpful details to include', li(['Rough length and width','Whether old concrete has to come out','Plain, stamped or colored','How a truck can reach the spot'])),
  'Repair or replace?', 'Small cracks can often be filled. These usually mean a bigger job.',
  ['Slabs have sunk or risen, leaving a lip you can trip on','Cracks are wide, or keep coming back after they are filled','Water runs toward the house or pools on the surface','The top layer is flaking off across a large area'],
- '''<div><h2>What it costs in Davenport</h2><p class="price">$3 to $7</p><p>That's the per-square-foot range Today's Homeowner lists for concrete in Davenport.</p></div><div><h3>Typical projects</h3><ul class="signs"><li>Driveway: $4,037 to $7,569</li><li>Patio: $1,615 to $5,046</li></ul><p style="margin-top:20px">Removing old concrete, thickness, finish and access all change the price. <a href="https://todayshomeowner.com/near-me/iowa/davenport/concrete/">See the source</a></p></div>''',
+ '''<div><h2>What it costs in Davenport</h2><p class="price">$3 to $7</p><p>That's the per-square-foot range Today's Homeowner lists for concrete in Davenport. The page was last updated in February 2025 and uses some 2022 figures, so today's prices may be higher.</p></div><div><h3>Typical projects</h3><ul class="signs"><li>Driveway: $4,037 to $7,569</li><li>Patio: $1,615 to $5,046</li></ul><p style="margin-top:20px">Removing old concrete, thickness, finish and access all change the price. <a href="https://todayshomeowner.com/near-me/iowa/davenport/concrete/">See the source</a></p></div>''',
  [('Plan around the weather','Freezing weather makes concrete harder to pour well, so many outdoor jobs wait until spring. Asking for quotes in winter can help you get on the schedule early.'),
   ('Protect it the first winter','Road salt and ice melt can damage new concrete. Ask the company how long to stay off it, and what to use on ice the first year.'),
   ('Ask about permits','Work that touches a public sidewalk or the street may need city approval. Ask who will get the permit, and whether the company holds the license your city requires.')], 'Request a concrete quote')
@@ -111,13 +112,12 @@ trade('/gutters/', 'gutters', 'Gutter Installation, Repair and Cleaning in the Q
   ('Watch the downspouts','A downspout that empties beside the wall can send water into the basement. Ask about extensions that carry it several feet away.'),
   ('Think before buying guards','Guards cut down on cleaning but rarely end it. Ask what they cost to maintain and what the warranty covers.')], 'Request a gutter quote')
 
-EMAIL = field('Email', '<input id="email" name="email" type="email" autocomplete="email" required>')
 page('/quote/', 'Request a Free Quote | Yard and Home QC', 'Tell us about your tree, concrete, landscaping or gutter job and we connect you with one local Quad Cities company. Free for homeowners.',
  '<div class="band soft full"><div class="in cols"><div><h1>Tell us about the job</h1><p>We\'ll share your request with one local company that does this kind of work. They\'ll contact you to arrange a quote.</p><p>We\'re still signing up our first local companies. We\'ll email you either way, whether or not we find a match.</p><p>We cover Davenport, Bettendorf, Moline, East Moline, Rock Island and nearby towns.</p></div><div>'
  + form('quote', '/thank-you/', 'New quote request from Yard and Home QC',
   '<div class="two">' + field('Type of work','<select id="job" name="job"><option value="Tree removal">Tree removal</option><option value="Concrete">Concrete</option><option value="Landscaping">Landscaping</option><option value="Gutters">Gutters</option></select>')
   + field('When do you need it?','<select id="when" name="timing"><option>As soon as possible</option><option>Within a month</option><option>In one to three months</option><option>Just getting prices</option></select>') + '</div>'
-  + field('What needs to be done?','<textarea id="details" name="details" rows="4" required placeholder="Example: a dead ash about 40 feet tall, near the garage"></textarea>')
+  + field('What needs to be done?','<textarea id="details" name="details" rows="4" maxlength="3000" required placeholder="Example: a dead ash about 40 feet tall, near the garage"></textarea>')
   + '<div class="two">' + NAME + PHONE + '</div>'
   + EMAIL + field('ZIP code of the job', r'<input id="zip" name="zip" inputmode="numeric" autocomplete="postal-code" required maxlength="5" pattern="(527|528|612)\d{2}" title="Enter a Quad Cities area ZIP code, starting with 527, 528 or 612">')
   + '<div class="f"><label class="ok" for="consent"><input id="consent" name="consent" type="checkbox" required value="Agreed: share this request with one local company, which may call or text me about it at the number above."><span>Share this request with one local company, which may call or text me about it at the number above. See our <a href="/privacy/">privacy policy</a>.</span></label></div>', 'Send my request')
@@ -131,11 +131,11 @@ page('/for-companies/', 'Leads for Quad Cities Contractors | Yard and Home QC', 
  + ''.join(f'<div class="plan"><h3>{n}</h3><p class="amt">{p}</p><p>a month</p><p><b>{c} exclusive leads</b></p><p>Missing leads carry over</p><p class="st{" open" if s=="Open now" else ""}">{s}</p></div>' for n,p,c,s in plans)
  + '</div><p>These prices are for tree removal, landscaping and gutters. Concrete is priced separately. A lead is a request for work you do, in the area you serve, with a working phone number. Winning the job is up to you, so we don\'t give refunds or credits for leads that don\'t hire you.</p></div></div>'
  + '<div class="band" id="join"><div class="in cols"><div><h2>Ask about a spot</h2><p>We\'re starting with one company for each type of work. Tell us what you do and we\'ll get in touch. This isn\'t a contract and you won\'t be charged.</p></div>'
- + form('company', '/thank-you-companies/', 'New company inquiry from Yard and Home QC', field('Company name','<input id="company" name="company" autocomplete="organization" required>') + '<div class="two">' + NAME + PHONE + '</div>' + field('What work do you want, and in which towns?','<textarea id="work" name="work" rows="4" required></textarea>'), 'Send') + '</div></div>')
+ + form('company', '/thank-you-companies/', 'New company inquiry from Yard and Home QC', field('Company name','<input id="company" name="company" autocomplete="organization" required>') + '<div class="two">' + NAME + PHONE + '</div>' + field('What work do you want, and in which towns?','<textarea id="work" name="work" rows="4" maxlength="3000" required></textarea>'), 'Send') + '</div></div>')
 
 page('/contact/', 'Contact | Yard and Home QC', 'Contact Yard and Home QC with a question or a request about your information.',
  '<div class="band soft full"><div class="in cols"><div><h1>Contact us</h1><p>Have a question, a problem with a company we sent you to, or want your information deleted? Send a message.</p><p>If you need work done, <a href="/quote/">request a quote</a> instead.</p></div>'
- + form('contact', '/thank-you-message/', 'New message from Yard and Home QC', NAME + field('Email','<input id="email" name="email" type="email" autocomplete="email" required>') + field('Message','<textarea id="message" name="message" rows="5" required></textarea>'), 'Send message') + '</div></div>')
+ + form('contact', '/thank-you-message/', 'New message from Yard and Home QC', NAME + EMAIL + field('Message','<textarea id="message" name="message" rows="5" maxlength="3000" required></textarea>'), 'Send message') + '</div></div>')
 
 page('/admin/', 'Manage Leads | Yard and Home QC', 'Private page', open(os.path.join(ROOT, 'src/admin.html')).read(), False)
 
@@ -146,14 +146,14 @@ thanks('/thank-you-message/', 'We got your message', "We'll reply by email.", bt
 page('/404', 'Page Not Found | Yard and Home QC', 'Page not found', f'<div class="band soft full"><div class="in"><h1>We can\'t find that page</h1><p>It may have moved. Try the homepage or request a quote.</p>{btn("Go to the homepage","/")}</div></div>', False)
 
 page('/privacy/', 'Privacy Policy | Yard and Home QC', 'What Yard and Home QC collects, who sees it and how to have it deleted.',
- '''<div class="band"><div class="in prose"><h1>Privacy policy</h1><p>Last updated December 22, 2026</p>
+ '''<div class="band"><div class="in prose"><h1>Privacy policy</h1><p>Last updated December 26, 2026</p>
 <h2>What we collect</h2><p>We collect what you type into our forms. For a quote request, that's your name, phone number, email, ZIP code, the job details, your timing and your permission to be contacted. For company inquiries and messages, it's what you enter in those forms. Our web host also records basic technical information, such as IP addresses, to run the site and block spam.</p>
 <h2>How we use it</h2><p>We use quote requests to find a local company for your job, to email you about the request, and to keep records of what we sent. We use inquiries and messages to reply to you.</p>
 <h2>Who sees it</h2><p>We share a quote request with one local company that does the type of work you asked for. <b>That company pays us for these requests.</b> It is independent and handles your information under its own practices. We don't share your request with more companies unless you ask us to.</p>
 <p>Our system matches requests to companies automatically. Netlify hosts this site and stores form submissions for us, and Resend delivers our emails. Our fonts load from Google, which receives your IP address when they do. We may also share information if the law requires it.</p>
 <h2>Calls and texts</h2><p>When you check the box on the quote form, you agree that one local company may call or text you about that request. You can tell the company to stop at any time. You don't have to hire anyone.</p>
 <h2>Cookies</h2><p>We don't use advertising or analytics cookies.</p>
-<h2>Seeing or deleting your information</h2><p>Use the <a href="/contact/">contact page</a> to ask what we have or to have it deleted. If we've already shared a request, you'll need to ask that company to delete its copy too.</p>
+<h2>Seeing or deleting your information</h2><p>Use the <a href="/contact/">contact page</a> to ask what we have or to have it deleted. We delete quote requests from our lead system after 12 months. Copies may stay in our form records and email until you ask us to delete them. If we've already shared a request, you'll need to ask that company to delete its copy too.</p>
 <h2>Children</h2><p>This site is for adults arranging work on a home. We don't knowingly collect information from children under 13.</p>
 <h2>Changes</h2><p>If we change this policy, we'll update the date at the top.</p></div></div>''')
 

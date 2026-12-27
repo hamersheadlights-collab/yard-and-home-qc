@@ -2,6 +2,7 @@
 export const TRADES = ["Tree removal", "Concrete", "Landscaping", "Gutters"];
 export const FREE_LEADS = 3;
 export const HOLD_DAYS = 3;
+export const KEEP_DAYS = 365; // homeowner details are deleted after this. The privacy page says 12 months.
 const LOCAL_ZIP = /^(527|528|612)\d{2}$/; // keep in step with the quote form
 const LINK = /https?:\/\/|www\.|\b[a-z0-9-]+\.[a-z]{2,}\//gi;
 const ACKS_PER_DAY = 3; // "we got your request" emails to one address
@@ -23,7 +24,7 @@ export type Company = {
 };
 export type Lead = {
   id: string; at: string; job: string; timing: string; details: string; name: string; phone: string;
-  email: string; zip: string; consent: string; status: "held" | "sent" | "expired" | "duplicate";
+  email: string; zip: string; consent: string; status: "held" | "sent" | "expired" | "duplicate" | "bad";
   companyId?: string; companyName?: string; sentAt?: string;
 };
 export type Env = { store: Store; send: Send; owner?: string; now: Date };
@@ -39,7 +40,7 @@ export function cleanLead(d: Record<string, any>, now: Date): Lead | null {
   if (!line(d.name, 100) || String(d.name).match(LINK) || (String(d.details ?? "").match(LINK) ?? []).length > 2) return null;
   return {
     id: now.toISOString().replace(/[:.]/g, "-") + "_" + crypto.randomUUID().slice(0, 8), at: now.toISOString(),
-    job: d.job, timing: line(d.timing, 60), details: String(d.details ?? "").trim().slice(0, 3000), name: line(d.name, 100),
+    job: d.job, timing: line(d.timing, 60), details: String(d.details ?? "").trim().slice(0, 4000), name: line(d.name, 100),
     phone, zip, email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : "", consent: line(d.consent, 300), status: "held",
   };
 }
@@ -149,6 +150,13 @@ async function locked<T>(store: Store, work: () => Promise<T>): Promise<T | null
   return null;
 }
 
+// For changes made on the admin page. They wait their turn so they can't overwrite a lead being sent.
+async function inTurn<T>(env: Env, work: () => Promise<T>): Promise<T> {
+  const done = await locked(env.store, work);
+  if (done === null) throw new Error("A lead is being sent right now. Try again in a minute.");
+  return done;
+}
+
 export async function assign(env: Env, lead: Lead): Promise<boolean> {
   return (await locked(env.store, () => assignNow(env, lead.id))) ?? false;
 }
@@ -192,12 +200,18 @@ async function sha(s: string) {
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 32);
 }
 
+const seenKey = async (l: Lead) => `seen/${await sha(`${l.phone}|${l.job}|${l.at.slice(0, 7)}`)}`;
+async function ackKeys(l: Lead) {
+  const who = await sha(`ack|${l.email.toLowerCase()}|${l.at.slice(0, 10)}`);
+  return Array.from({ length: ACKS_PER_DAY }, (_, i) => `seen/${who}-${i}`);
+}
+
 export async function receive(env: Env, data: Record<string, any>): Promise<string> {
   const lead = cleanLead(data, env.now);
   if (!lead) return "ignored";
   // The same person asking for the same work twice in a calendar month is one lead.
   // The first request stops counting if it expired without a match or was never saved.
-  const seen = `seen/${await sha(`${lead.phone}|${lead.job}|${lead.at.slice(0, 7)}`)}`;
+  const seen = await seenKey(lead);
   if (!(await env.store.create(seen, { lead: lead.id }))) {
     const first: Lead | null = await env.store.get(`lead/${(await env.store.get(seen))?.lead}`);
     if (first && first.status !== "expired") { await env.store.set(`lead/${lead.id}`, { ...lead, status: "duplicate" }); return "duplicate"; }
@@ -212,8 +226,7 @@ export async function receive(env: Env, data: Record<string, any>): Promise<stri
 
 // Stops someone using the form to flood another person's inbox.
 async function mayAcknowledge(env: Env, lead: Lead) {
-  const who = await sha(`ack|${lead.email.toLowerCase()}|${lead.at.slice(0, 10)}`);
-  for (let i = 0; i < ACKS_PER_DAY; i++) if (await env.store.create(`seen/${who}-${i}`, { lead: lead.id })) return true;
+  for (const key of await ackKeys(lead)) if (await env.store.create(key, { lead: lead.id })) return true;
   return false;
 }
 
@@ -240,7 +253,64 @@ export async function sweep(env: Env) {
   return out;
 }
 
-export async function saveCompany(env: Env, d: any): Promise<Company> {
+// Deletes a homeowner's details. The sent/ records stay, because they hold no personal details and plan counts need them.
+async function eraseLead(store: Store, l: Lead) {
+  for (const key of [`held/${l.id}`, await seenKey(l), ...(l.email ? await ackKeys(l) : []), `lead/${l.id}`]) await store.del(key);
+}
+
+export const forget = (env: Env, who: unknown) => inTurn(env, async () => {
+  const email = line(who, 200).toLowerCase(), phone = digits(email);
+  if (!email.includes("@") && phone.length !== 10) throw new Error("Enter the homeowner's full email or 10-digit phone number.");
+  const all: (Lead | null)[] = await Promise.all((await env.store.keys("lead/")).map((k) => env.store.get(k)));
+  const theirs = all.filter((l): l is Lead => !!l && (email.includes("@") ? l.email.toLowerCase() === email : l.phone === phone));
+  for (const l of theirs) await eraseLead(env.store, l);
+  return { count: theirs.length, sharedWith: [...new Set(theirs.map((l) => l.companyName).filter(Boolean))] as string[] };
+});
+
+export async function purge(env: Env) {
+  const before = `lead/${new Date(env.now.getTime() - KEEP_DAYS * 864e5).toISOString().replace(/[:.]/g, "-")}`;
+  let count = 0;
+  for (const key of (await env.store.keys("lead/")).filter((k) => k < before)) {
+    try { const l: Lead | null = await env.store.get(key); if (l) { await eraseLead(env.store, l); count++; } }
+    catch (e) { console.error(`${key} was not deleted:`, (e as Error).message); }
+  }
+  return count;
+}
+
+// Gives the company its lead back. The homeowner's request is not sent to anyone else.
+export const markBad = (env: Env, id: unknown) => inTurn(env, async () => {
+  const { store } = env, key = `lead/${line(id, 60)}`, lead: Lead | null = await store.get(key);
+  if (!lead || lead.status !== "sent") throw new Error("Only a lead that was sent can be marked bad.");
+  const c: Company | null = await store.get(`company/${lead.companyId}`);
+  if (c && c.planStart && (lead.sentAt ?? "") < c.planStart) await store.set(`company/${c.id}`, { ...c, skipped: (c.skipped ?? 0) - 1 / c.monthly }); // a free lead, owed on the plan instead
+  else if (c?.status === "waiting") await store.set(`company/${c.id}`, { ...c, status: "trial" });
+  for (const k of await store.keys(`sent/${lead.companyId}/`)) if (k.endsWith(`_${lead.id.slice(-8)}`)) await store.del(k);
+  await store.set(key, { ...lead, status: "bad" });
+  return lead;
+});
+
+// Called when a company's mail server refuses an email for good.
+export async function bounced(env: Env, to: string[], emailId: string) {
+  const gone = to.map((t) => t.toLowerCase());
+  let count = 0;
+  for (const c of (await companies(env.store)).filter((c) => gone.includes(c.email.toLowerCase()))) {
+    if (c.status === "trial" || c.status === "active") await setStatus(env, c.id, "pause");
+    if (env.owner) await env.send({ to: env.owner, id: `bounce-${emailId}-${c.id}`, subject: `Emails to ${c.name} aren't arriving`,
+      text: `An email to ${c.name} at ${c.email} was refused, so we've stopped sending them leads.\n\nCall them at ${phoneText(c.phone)} to get a working email, and give them the details of their latest lead, since they may not have it.\n\nThen open https://yardandhomeqc.com/admin/, press Edit to change the email, and press Resume if they're paused.` });
+    count++;
+  }
+  return count;
+}
+
+export async function backup(env: Env) {
+  const keys = (await Promise.all(["company/", "lead/", "held/", "sent/", "seen/"].map((p) => env.store.keys(p)))).flat().sort();
+  return { saved: env.now.toISOString(), records: Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await env.store.get(k)]))) };
+}
+
+export const saveCompany = (env: Env, d: any) => inTurn(env, () => saveNow(env, d));
+export const setStatus = (env: Env, id: string, action: string) => inTurn(env, () => setNow(env, id, action));
+
+async function saveNow(env: Env, d: any): Promise<Company> {
   const old: Company | null = d.id ? await env.store.get(`company/${line(d.id, 40)}`) : null;
   if (d.id && (!old || old.status === "removed")) throw new Error("That company no longer exists.");
   const name = line(d.name, 100), email = line(d.email, 200), phone = digits(d.phone);
@@ -265,7 +335,7 @@ export async function saveCompany(env: Env, d: any): Promise<Company> {
   return c;
 }
 
-export async function setStatus(env: Env, id: string, action: string): Promise<Company> {
+async function setNow(env: Env, id: string, action: string): Promise<Company> {
   const c: Company | null = await env.store.get(`company/${line(id, 40)}`);
   if (!c || c.status === "removed") throw new Error("That company no longer exists.");
   if (action === "start" && c.status !== "active" && !(c.status === "paused" && c.planStart)) Object.assign(c, { status: "active", planStart: env.now.toISOString(), skipped: 0 });
